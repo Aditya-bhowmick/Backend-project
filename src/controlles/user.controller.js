@@ -3,6 +3,25 @@ import { ApiError } from "../utils/ApiError.js"
 import { User } from "../models/user.model.js"
 import { uploadOnCloudinary } from "../utils/cloudnairy.js"
 import { ApiResponse } from "../utils/ApiResponse.js"
+import { request } from "express"
+import jwt from  "jsonwebtoken"
+
+const generateAccessAndRefreshTokens = async(userId) =>{
+    try {
+        const user = await User.findById(userId)
+        const accessToken = user.generateAcessToken()
+        const refreshtoken = user.generateRefreshToken()
+
+        user.refreshtoken = refreshtoken
+        await user.save({ValidateBeforeSave: false})
+
+        return{accessToken,refreshtoken}
+        
+    } catch (error) {
+        throw new ApiError (500,"something went wrong while generating refreshing and access token")
+        
+    }
+}
 
 const registerUsers = asyncHadler(async (req, res) => {
 
@@ -67,4 +86,114 @@ const registerUsers = asyncHadler(async (req, res) => {
 
 })
 
-export { registerUsers }
+const loginUser = asyncHadler (async (req, res) =>{
+    //req boby -> data
+    //username or email
+    //find the user 
+    //password check
+    //access and refresh token
+    //send cookies
+
+    const {email, username, password} = req.body
+
+    if(!(username || !email)){
+        throw new ApiError (400,"Username or email is required")
+    }
+    const user = await User.findOne({
+        $or: [{username}, {email}]
+    })
+    if (!user) {
+        throw new ApiError  (404, "user not exist")
+    }
+    const isPasswordValid = await user.isPasswordCorrect (password)
+
+    if (!isPasswordValid) {
+        throw new ApiError (401,"Invalid user credentials")
+        
+    }
+    const {accessToken,refreshtoken}= await generateAccessAndRefreshTokens (user._id)
+
+    const loggedInUser = await User.findById(user._id).select("-password -refreshToken")
+
+    const options = {
+        httpOnly: true,
+        secure: true
+    }
+    return res.status(200)
+    .cookie("accessToken", accessToken, options)
+    .cookie("refreshToken" , refreshtoken , options)
+    .json(
+        new ApiResponse( 200,
+            {
+                user:loggedInUser, accessToken,refreshtoken
+            },
+            "user logged in sucessfully"
+            
+        )
+    )
+})
+const logOutUser = asyncHadler(async(req,res) =>{
+   await User.findByIdAndUpdate(
+    req.user._id,
+    {
+        $set:{
+            refreshtoken: undefined
+        }
+    },
+    {
+        new: true
+    },
+
+   )
+    const options = {
+        httpOnly: true,
+        secure: true
+    }
+    return res.status(200)
+    .clearCookie("accessToken", options)
+    .clearCookie("accessToken", options)
+    .json(new ApiResponse (200 , {}, "user logout"))
+})
+
+const refreshAccessToken = asyncHadler (async (req,res,)=>{
+    req.cookies.refreshtoken || req.body.refreshtoken
+
+    if(incomingRefreshToken){
+        throw new ApiError (401, "Unautorized refresh")
+    }
+    try {
+        const decodedToken = jwt.verify(
+            incomingRefreshToken,process.env.REFRESH_TOKEN_SECRET
+        )
+    
+        const user = await User.findById(decodedToken?._id)
+        if (!user) {
+            throw new ApiError (401, "Invalid refresh token")   
+        }
+    
+        if(incomingRefreshToken !== user?.refreshtoken){
+            throw new ApiError(401,"refresh token is expired or used")
+        }
+    
+        const options = {
+            httpOnly: true,
+            secure: true
+        }
+    
+        await generateAccessAndRefreshTokens (user._id)
+    
+        return res.status(200)
+        .cookie("accessToken", accessToken, options)
+        .cookie("refreshToken",newRefreshToken,options)
+        .json(
+            new ApiResponse(
+                200,
+                {accessToken,refreshAccessToken:newRefreshToken },"Access token refreshd"
+            )
+        )
+    } catch (error) {
+        throw new ApiError(401,error?.message ||"Invalid refresh token");
+        
+    }
+})
+export { registerUsers , loginUser, logOutUser, refreshAccessToken}

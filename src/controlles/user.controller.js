@@ -385,7 +385,7 @@ const getUserProfile = asyncHadler(async (req, res) => {
     );
 });
 
-const getwatchhistory = asyncHadler (async (req,res) =>{
+const getWatchHistory = asyncHadler(async (req, res) => {
     const user = await User.aggregate([
         {
             $match: {
@@ -393,40 +393,57 @@ const getwatchhistory = asyncHadler (async (req,res) =>{
             }
         },
         {
-            $lookup :{
+            $lookup: {
                 from: "videos",
-                localField:"watchHistory",
-                foreignField:"_id",
+                localField: "watchHistory",
+                foreignField: "_id",
                 as: "watchHistory",
                 pipeline: [
                     {
-                        $project:{
-                            fullname: 1,
-                            username: 1,
-                            avatar: 1
+                        $lookup: {
+                            from: "users", 
+                            localField: "owner",
+                            foreignField: "_id",
+                            as: "owner"
                         }
                     },
                     {
-                        $addFields:{
-                            owner:{
-                                $first : "$first"
+                        $addFields: {
+                            owner: {
+                                $first: "$owner"
                             }
+                        }
+                    },
+                    {
+                        $project: {
+                            title: 1,
+                            thumbnail: 1,
+                            views: 1,
+                            createdAt: 1,
+                            "owner.fullname": 1,
+                            "owner.username": 1,
+                            "owner.avatar": 1
                         }
                     }
                 ]
             }
         }
-    ])
-})
-return res.status(200)
-.json(
-    new ApiResponse(
-        200,
-        user[0].watchHistory,
-        "Watch history fetched successfully"
-    )
-)
+    ]);
 
+    if (!user.length) {
+        return res.status(404).json({
+            message: "User not found"
+        });
+    }
+
+    return res.status(200).json(
+        new ApiResponse(
+            200,
+            user[0].watchHistory,
+            "Watch history fetched successfully"
+        )
+    );
+});
 export {registerUsers, 
     loginUser, 
     logOutUser, 
@@ -436,5 +453,6 @@ export {registerUsers,
     updateUserAvatar,
     updateUserCoverImage,
     getUserProfile,
-    getwatchhistory
+    getWatchHistory,
+    changeCurrentPassword
 }
